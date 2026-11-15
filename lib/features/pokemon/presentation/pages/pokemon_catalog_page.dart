@@ -23,9 +23,11 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
 
   List<Pokemon> _allPokemons = [];
   CatalogFilters _filters = const CatalogFilters();
-  bool _isLoading = true;
+  bool cargando = true;
+  bool cargandopagina = false;
+  bool haymaspaginas = true;
 
-  int _displayLimit = 20;
+  static const int tamanopagina = 50;
 
   @override
   void initState() {
@@ -48,24 +50,51 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
   void _onScroll() {
     if (_scrollController.position.pixels >=
         _scrollController.position.maxScrollExtent - 300) {
-      final totalFiltered = _filteredPokemonsAll.length;
-      if (_displayLimit < totalFiltered) {
-        setState(() {
-          _displayLimit += 20;
-        });
+      if (!cargandopagina && haymaspaginas) {
+        _loadNextPage();
       }
     }
   }
 
   Future<void> _loadData() async {
+    await _loadNextPage();
+  }
+
+  Future<void> _loadNextPage() async {
+    if (cargandopagina) {
+      return;
+    }
+
+    if (!haymaspaginas) {
+      return;
+    }
+
+    setState(() {
+      cargandopagina = true;
+    });
+
     try {
-      final list = await _repository.loadAll();
+      final list = await _repository.loadPage(offset: _allPokemons.length);
+
+      if (!mounted) {
+        return;
+      }
+
       setState(() {
-        _allPokemons = list;
-        _isLoading = false;
+        _allPokemons.addAll(list);
+        haymaspaginas = list.length == tamanopagina;
+        cargandopagina = false;
+        cargando = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        cargandopagina = false;
+        cargando = false;
+      });
     }
   }
 
@@ -137,8 +166,6 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
     if (result != null) {
       setState(() {
         _filters = result;
-        _displayLimit =
-            20;
       });
     }
   }
@@ -146,7 +173,11 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
   @override
   Widget build(BuildContext context) {
     final allFiltered = _filteredPokemonsAll;
-    final displayedPokemons = allFiltered.take(_displayLimit).toList();
+    final displayedPokemons = allFiltered;
+    var itemCount = displayedPokemons.length;
+    if (cargandopagina) {
+      itemCount += 1;
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F7F7),
@@ -169,7 +200,7 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${allFiltered.length} de ${_allPokemons.length} Pokémon guardados',
+                    '${allFiltered.length} de ${_allPokemons.length} Pokémon totales cargados',
                     style: TextStyle(
                       fontSize: 13,
                       color: Colors.grey.shade600,
@@ -187,7 +218,6 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
                 onChanged: (v) {
                   setState(() {
                     _filters = _filters.copyWith(query: v);
-                    _displayLimit = 20;
                   });
                 },
                 decoration: InputDecoration(
@@ -252,7 +282,7 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
             const SizedBox(height: 12),
 
             Expanded(
-              child: _isLoading
+              child: cargando
                   ? const Center(child: CircularProgressIndicator())
                   : displayedPokemons.isEmpty
                   ? Center(
@@ -274,8 +304,14 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
                             crossAxisSpacing: 12,
                             mainAxisSpacing: 12,
                           ),
-                      itemCount: displayedPokemons.length,
+                      itemCount: itemCount,
                       itemBuilder: (context, index) {
+                        if (index >= displayedPokemons.length) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+
                         final pokemon = displayedPokemons[index];
                         return PokemonCard(
                           pokemon: pokemon,
