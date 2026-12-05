@@ -6,9 +6,9 @@ import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/repositories/pokemonImpRepository.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/domain/entities/Pokemon.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/domain/entities/catalog_filters.dart';
+import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/presentation/pages/pokemon_detail_page.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/presentation/widgets/filter_sheet.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/presentation/widgets/pokemon_card.dart';
-import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/presentation/pages/pokemon_detail_page.dart';
 
 class PokemonCatalogPage extends StatefulWidget {
   const PokemonCatalogPage({super.key});
@@ -18,16 +18,17 @@ class PokemonCatalogPage extends StatefulWidget {
 }
 
 class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
+  static const int _pageSize = 50;
+
   late final PokemonImpRepository _repository;
   final ScrollController _scrollController = ScrollController();
+  final List<Pokemon> _pokemons = [];
 
-  List<Pokemon> _allPokemons = [];
   CatalogFilters _filters = const CatalogFilters();
-  bool cargando = true;
-  bool cargandopagina = false;
-  bool haymaspaginas = true;
-
-  static const int tamanopagina = 50;
+  bool _isLoading = true;
+  bool _isLoadingNextPage = false;
+  bool _hasMorePages = true;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -36,9 +37,8 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
       remote: PokemonRemoteSource(GraphqlClient()),
       local: PokemonLocalDataSource(DatabaseHelper.instance),
     );
-
-    _scrollController.addListener(_onScroll);
-    _loadData();
+    _scrollController.addListener(_loadNextPageWhenNeeded);
+    _loadNextPage();
   }
 
   @override
@@ -47,137 +47,195 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
     super.dispose();
   }
 
-  void _onScroll() {
-    if (_scrollController.position.pixels >=
-        _scrollController.position.maxScrollExtent - 300) {
-      if (!cargandopagina && haymaspaginas) {
-        _loadNextPage();
-      }
-    }
-  }
-
-  Future<void> _loadData() async {
-    await _loadNextPage();
-  }
-
-  Future<void> _loadNextPage() async {
-    if (cargandopagina) {
+  void _loadNextPageWhenNeeded() {
+    if (!_scrollController.hasClients) {
       return;
     }
 
-    if (!haymaspaginas) {
+    final position = _scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - 300) {
+      _loadNextPage();
+    }
+  }
+
+  Future<void> _loadNextPage() async {
+    if (_isLoadingNextPage || !_hasMorePages) {
       return;
     }
 
     setState(() {
-      cargandopagina = true;
+      _isLoadingNextPage = true;
+      _errorMessage = null;
     });
 
     try {
-      final list = await _repository.loadPage(offset: _allPokemons.length);
-
+      final nextPage = await _repository.loadPage(offset: _pokemons.length);
       if (!mounted) {
         return;
       }
 
       setState(() {
-        _allPokemons.addAll(list);
-        haymaspaginas = list.length == tamanopagina;
-        cargandopagina = false;
-        cargando = false;
+        _pokemons.addAll(nextPage);
+        _hasMorePages = nextPage.length == _pageSize;
+        _isLoading = false;
+        _isLoadingNextPage = false;
       });
-    } catch (e) {
+    } catch (error) {
       if (!mounted) {
         return;
       }
 
       setState(() {
-        cargandopagina = false;
-        cargando = false;
+        _errorMessage = error.toString();
+        _isLoading = false;
+        _isLoadingNextPage = false;
       });
     }
   }
 
-  List<Pokemon> get _filteredPokemonsAll {
-    var list = _allPokemons.where((p) {
-      if (_filters.query.isNotEmpty) {
-        final q = _filters.query.toLowerCase();
-        final matchName = p.name.toLowerCase().contains(q);
-        final matchId = p.id.contains(q);
-        if (!matchName && !matchId) return false;
+  List<Pokemon> get _filteredPokemons {
+    final filtered = <Pokemon>[];
+    final query = _filters.query.toLowerCase();
+
+    for (final pokemon in _pokemons) {
+      if (query.isNotEmpty) {
+        final nameMatches = pokemon.name.toLowerCase().contains(query);
+        final idMatches = pokemon.id.contains(query);
+        if (!nameMatches && !idMatches) {
+          continue;
+        }
       }
 
       if (_filters.types.isNotEmpty) {
-        final pokemonTypeNames = p.tipos
-            .map((t) => t.nombre.toLowerCase())
-            .toSet();
-        final matchesAllTypes = _filters.types.every(
-          (ft) => pokemonTypeNames.contains(ft.toLowerCase()),
-        );
-        if (!matchesAllTypes) return false;
+        var matchesAllTypes = true;
+        for (final filterType in _filters.types) {
+          var hasType = false;
+          for (final type in pokemon.tipos) {
+            if (type.nombre.toLowerCase() == filterType.toLowerCase()) {
+              hasType = true;
+              break;
+            }
+          }
+          if (!hasType) {
+            matchesAllTypes = false;
+            break;
+          }
+        }
+        if (!matchesAllTypes) {
+          continue;
+        }
       }
 
-      if (_filters.generation != null) {
-        if (p.regionId != _filters.generation.toString()) return false;
+      if (_filters.generation != null &&
+          pokemon.regionId != _filters.generation.toString()) {
+        continue;
       }
 
-      return true;
-    }).toList();
+      filtered.add(pokemon);
+    }
 
-    // Ordenación
-    list.sort((a, b) {
-      int cmp;
-      switch (_filters.sort) {
-        case CatalogSort.name:
-          cmp = a.name.compareTo(b.name);
-          break;
-        case CatalogSort.totalBase:
-          final totalA =
-              a.stats.hp +
-              a.stats.ataque +
-              a.stats.defensa +
-              a.stats.ataqueEspecial +
-              a.stats.defensaEspecial +
-              a.stats.velocidad;
-          final totalB =
-              b.stats.hp +
-              b.stats.ataque +
-              b.stats.defensa +
-              b.stats.ataqueEspecial +
-              b.stats.defensaEspecial +
-              b.stats.velocidad;
-          cmp = totalA.compareTo(totalB);
-          break;
-        case CatalogSort.number:
-        default:
-          final idA = int.tryParse(a.id) ?? 0;
-          final idB = int.tryParse(b.id) ?? 0;
-          cmp = idA.compareTo(idB);
-          break;
+    filtered.sort(_comparePokemon);
+    return filtered;
+  }
+
+  int _comparePokemon(Pokemon first, Pokemon second) {
+    int comparison;
+
+    if (_filters.sort == CatalogSort.name) {
+      comparison = first.name.compareTo(second.name);
+    } else if (_filters.sort == CatalogSort.totalBase) {
+      final firstTotal = _totalBaseStats(first);
+      final secondTotal = _totalBaseStats(second);
+      comparison = firstTotal.compareTo(secondTotal);
+    } else {
+      final firstId = int.tryParse(first.id);
+      final secondId = int.tryParse(second.id);
+      var firstNumber = 0;
+      var secondNumber = 0;
+
+      if (firstId != null) {
+        firstNumber = firstId;
       }
-      return _filters.ascending ? cmp : -cmp;
-    });
+      if (secondId != null) {
+        secondNumber = secondId;
+      }
+      comparison = firstNumber.compareTo(secondNumber);
+    }
 
-    return list;
+    if (!_filters.ascending) {
+      return -comparison;
+    }
+    return comparison;
+  }
+
+  int _totalBaseStats(Pokemon pokemon) {
+    return pokemon.stats.hp +
+        pokemon.stats.ataque +
+        pokemon.stats.defensa +
+        pokemon.stats.ataqueEspecial +
+        pokemon.stats.defensaEspecial +
+        pokemon.stats.velocidad;
   }
 
   Future<void> _openFilters() async {
     final result = await showFilterSheet(context, initial: _filters);
-    if (result != null) {
-      setState(() {
-        _filters = result;
-      });
+    if (result == null || !mounted) {
+      return;
     }
+
+    setState(() {
+      _filters = result;
+    });
+  }
+
+  void _openPokemonDetails(Pokemon pokemon) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => PokemonDetailPage(pokemon: pokemon),
+      ),
+    );
+  }
+
+  Future<void> _toggleFavorite(Pokemon pokemon) async {
+    final isFavorite = await _repository.toggleFavorite(pokemon.id);
+    if (!mounted) {
+      return;
+    }
+
+    final index = _pokemons.indexWhere((item) => item.id == pokemon.id);
+    if (index == -1) {
+      return;
+    }
+
+    setState(() {
+      _pokemons[index] = Pokemon(
+        id: pokemon.id,
+        name: pokemon.name,
+        nationalDex: pokemon.nationalDex,
+        arte: pokemon.arte,
+        sprite: pokemon.sprite,
+        shinySprite: pokemon.shinySprite,
+        shinyArte: pokemon.shinyArte,
+        peso: pokemon.peso,
+        altura: pokemon.altura,
+        tipos: pokemon.tipos,
+        habilidades: pokemon.habilidades,
+        gruposHuevos: pokemon.gruposHuevos,
+        evoId: pokemon.evoId,
+        regionId: pokemon.regionId,
+        isFavorito: isFavorite,
+        stats: pokemon.stats,
+        isForma: pokemon.isForma,
+        forma: pokemon.forma,
+      );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final allFiltered = _filteredPokemonsAll;
-    final displayedPokemons = allFiltered;
-    var itemCount = displayedPokemons.length;
-    if (cargandopagina) {
-      itemCount += 1;
-    }
+    final visiblePokemons = _filteredPokemons;
+    final showLoadStatus = _isLoadingNextPage || _errorMessage != null;
+    final itemCount = visiblePokemons.length + (showLoadStatus ? 1 : 0);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F7F7),
@@ -200,7 +258,7 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${allFiltered.length} de ${_allPokemons.length} Pokémon totales cargados',
+                    '${visiblePokemons.length} de ${_pokemons.length} Pokémon cargados',
                     style: TextStyle(
                       fontSize: 13,
                       color: Colors.grey.shade600,
@@ -210,14 +268,12 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
                 ],
               ),
             ),
-
-            // Búsqueda
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: TextField(
-                onChanged: (v) {
+                onChanged: (value) {
                   setState(() {
-                    _filters = _filters.copyWith(query: v);
+                    _filters = _filters.copyWith(query: value);
                   });
                 },
                 decoration: InputDecoration(
@@ -244,9 +300,7 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
                 ),
               ),
             ),
-
             const SizedBox(height: 12),
-
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: ActionChip(
@@ -267,7 +321,7 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
                       : Colors.black87,
                 ),
                 label: Text(
-                  'Filtros${_filters.hasActiveFilters ? ' •' : ''}',
+                  _filters.hasActiveFilters ? 'Filtros •' : 'Filtros',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     color: _filters.hasActiveFilters
@@ -278,90 +332,78 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
                 onPressed: _openFilters,
               ),
             ),
-
             const SizedBox(height: 12),
-
-            Expanded(
-              child: cargando
-                  ? const Center(child: CircularProgressIndicator())
-                  : displayedPokemons.isEmpty
-                  ? Center(
-                      child: Text(
-                        'No se encontraron Pokémon',
-                        style: TextStyle(
-                          color: Colors.grey.shade600,
-                          fontSize: 16,
-                        ),
-                      ),
-                    )
-                  : GridView.builder(
-                      controller: _scrollController, // Controlador de scroll
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            childAspectRatio: 1.35,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                          ),
-                      itemCount: itemCount,
-                      itemBuilder: (context, index) {
-                        if (index >= displayedPokemons.length) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
-                        }
-
-                        final pokemon = displayedPokemons[index];
-                        return PokemonCard(
-                          pokemon: pokemon,
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    PokemonDetailPage(pokemon: pokemon),
-                              ),
-                            );
-                          },
-                          onFavoriteToggle: () async {
-                            final newFav = await _repository.toggleFavorite(
-                              pokemon.id,
-                            );
-                            setState(() {
-                              final i = _allPokemons.indexWhere(
-                                (p) => p.id == pokemon.id,
-                              );
-                              if (i != -1) {
-                                _allPokemons[i] = Pokemon(
-                                  id: pokemon.id,
-                                  name: pokemon.name,
-                                  nationalDex: pokemon.nationalDex,
-                                  arte: pokemon.arte,
-                                  sprite: pokemon.sprite,
-                                  shinySprite: pokemon.shinySprite,
-                                  shinyArte: pokemon.shinyArte,
-                                  peso: pokemon.peso,
-                                  altura: pokemon.altura,
-                                  tipos: pokemon.tipos,
-                                  habilidades: pokemon.habilidades,
-                                  gruposHuevos: pokemon.gruposHuevos,
-                                  evoId: pokemon.evoId,
-                                  regionId: pokemon.regionId,
-                                  isFavorito: newFav,
-                                  stats: pokemon.stats,
-                                  isForma: pokemon.isForma,
-                                  forma: pokemon.forma,
-                                );
-                              }
-                            });
-                          },
-                        );
-                      },
-                    ),
-            ),
+            Expanded(child: _buildPokemonGrid(visiblePokemons, itemCount)),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildPokemonGrid(List<Pokemon> visiblePokemons, int itemCount) {
+    if (_isLoading && visiblePokemons.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (visiblePokemons.isEmpty && _errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('No se pudieron cargar los Pokémon.'),
+              const SizedBox(height: 8),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade600),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: _loadNextPage,
+                child: const Text('Reintentar'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (visiblePokemons.isEmpty) {
+      return const Center(child: Text('No se encontraron Pokémon'));
+    }
+
+    return GridView.builder(
+      controller: _scrollController,
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        childAspectRatio: 1.35,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+      ),
+      itemCount: itemCount,
+      itemBuilder: (context, index) {
+        if (index >= visiblePokemons.length) {
+          if (_errorMessage != null) {
+            return Center(
+              child: TextButton(
+                onPressed: _loadNextPage,
+                child: const Text('Error al cargar. Reintentar'),
+              ),
+            );
+          }
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final pokemon = visiblePokemons[index];
+        return PokemonCard(
+          pokemon: pokemon,
+          onTap: () => _openPokemonDetails(pokemon),
+          onFavoriteToggle: () => _toggleFavorite(pokemon),
+        );
+      },
     );
   }
 }
