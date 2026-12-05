@@ -1,5 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/database/databaseHelper.dart';
+import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/dataSource/pokemonLocalDataSource.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/theme/pokemon_colors.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/dataSource/pokemon_detail_remote_source.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/domain/entities/Pokemon.dart';
@@ -14,6 +16,7 @@ class PokemonDetailPage extends StatefulWidget {
 
 class _PokemonDetailPageState extends State<PokemonDetailPage> {
   final _source = PokemonDetailRemoteSource();
+  final _localSource = PokemonLocalDataSource(DatabaseHelper.instance);
   PokemonDetailData? _data;
   Object? _error;
   _ImageView _imageView = _ImageView.art;
@@ -27,46 +30,96 @@ class _PokemonDetailPageState extends State<PokemonDetailPage> {
 
   Future<void> _load() async {
     try {
-      final data = await _source.fetch(widget.pokemon);
-      if (!mounted) return;
+      final cachedData = await _localSource.getPokemonDetail(
+        widget.pokemon.id,
+        widget.pokemon,
+      );
+      PokemonDetailData data;
+      if (cachedData == null) {
+        data = await _source.fetch(widget.pokemon);
+        await _localSource.savePokemonDetail(data);
+      } else {
+        data = cachedData;
+      }
+
+      if (!mounted) {
+        return;
+      }
+
       setState(() {
         _data = data;
-        _generation = data.generations.isEmpty ? null : data.generations.last;
+        if (data.generations.isEmpty) {
+          _generation = null;
+        } else {
+          _generation = data.generations.last;
+        }
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _error = error;
+      });
     }
   }
 
-  String _title(String value) => value
-      .split('-')
-      .where((part) => part.isNotEmpty)
-      .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
-      .join(' ');
+  String _title(String value) {
+    final parts = value.split('-');
+    final titleParts = <String>[];
+
+    for (final part in parts) {
+      if (part.isEmpty) {
+        continue;
+      }
+      final firstLetter = part[0].toUpperCase();
+      final remainingLetters = part.substring(1);
+      titleParts.add('$firstLetter$remainingLetters');
+    }
+
+    return titleParts.join(' ');
+  }
 
   @override
   Widget build(BuildContext context) {
     final pokemon = widget.pokemon;
     return Scaffold(
       appBar: AppBar(title: Text(_title(pokemon.name))),
-      body: _error != null
-          ? _ErrorState(
-              onRetry: () {
-                setState(() => _error = null);
-                _load();
-              },
-            )
-          : _data == null
-          ? const Center(child: CircularProgressIndicator())
-          : _DetailBody(
-              data: _data!,
-              imageView: _imageView,
-              onImageChanged: (value) => setState(() => _imageView = value),
-              title: _title,
-              generation: _generation,
-              onGenerationChanged: (value) =>
-                  setState(() => _generation = value),
-            ),
+      body: _buildBody(),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_error != null) {
+      return _ErrorState(
+        onRetry: () {
+          setState(() {
+            _error = null;
+          });
+          _load();
+        },
+      );
+    }
+
+    if (_data == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return _DetailBody(
+      data: _data!,
+      imageView: _imageView,
+      onImageChanged: (value) {
+        setState(() {
+          _imageView = value;
+        });
+      },
+      title: _title,
+      generation: _generation,
+      onGenerationChanged: (value) {
+        setState(() {
+          _generation = value;
+        });
+      },
     );
   }
 }
@@ -112,15 +165,7 @@ class _DetailBody extends StatelessWidget {
           child: Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: data.abilities
-                .map(
-                  (ability) => Chip(
-                    label: Text(
-                      '${title(ability.name)}${ability.hidden ? ' (oculta)' : ''}',
-                    ),
-                  ),
-                )
-                .toList(),
+            children: _abilityChips(data.abilities),
           ),
         ),
         const SizedBox(height: 14),
@@ -232,16 +277,39 @@ class _DetailBody extends StatelessWidget {
   static List<String> _relations(
     PokemonDetailData data,
     bool Function(double) test,
-  ) => data.multipliers.entries
-      .where((entry) => test(entry.value))
-      .map((entry) => entry.key)
-      .toList();
+  ) {
+    final result = <String>[];
+    for (final entry in data.multipliers.entries) {
+      if (test(entry.value)) {
+        result.add(entry.key);
+      }
+    }
+    return result;
+  }
+
+  List<Widget> _abilityChips(List<DetailAbility> abilities) {
+    final chips = <Widget>[];
+    for (final ability in abilities) {
+      var label = title(ability.name);
+      if (ability.hidden) {
+        label = '$label (oculta)';
+      }
+      chips.add(Chip(label: Text(label)));
+    }
+    return chips;
+  }
 
   static Pokemon _evolutionPokemon(Pokemon source, DetailEvolution evolution) {
+    var nationalDex = 0;
+    final parsedId = int.tryParse(evolution.id);
+    if (parsedId != null) {
+      nationalDex = parsedId;
+    }
+
     return Pokemon(
       id: evolution.id,
       name: evolution.name,
-      nationalDex: int.tryParse(evolution.id) ?? 0,
+      nationalDex: nationalDex,
       arte:
           'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${evolution.id}.png',
       sprite:
@@ -280,9 +348,11 @@ class _HeroPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = PokemonColors.getTypeColor(
-      types.isEmpty ? 'normal' : types.first,
-    );
+    var primaryType = 'normal';
+    if (types.isNotEmpty) {
+      primaryType = types.first;
+    }
+    final color = PokemonColors.getTypeColor(primaryType);
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -412,26 +482,33 @@ class _RelationRow extends StatelessWidget {
   final List<String> values;
   final String Function(String) title;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 92,
-          child: Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.bold),
+  Widget build(BuildContext context) {
+    var valueText = 'Ninguna';
+    if (values.isNotEmpty) {
+      final titledValues = <String>[];
+      for (final value in values) {
+        titledValues.add(title(value));
+      }
+      valueText = titledValues.join(' · ');
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 92,
+            child: Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
           ),
-        ),
-        Expanded(
-          child: Text(
-            values.isEmpty ? 'Ninguna' : values.map(title).join(' · '),
-          ),
-        ),
-      ],
-    ),
-  );
+          Expanded(child: Text(valueText)),
+        ],
+      ),
+    );
+  }
 }
 
 class _StatsPanel extends StatelessWidget {
@@ -449,10 +526,40 @@ class _StatsPanel extends StatelessWidget {
       'special-defense': 'Defensa especial',
       'speed': 'Velocidad',
     };
-    final total = labels.keys.fold<int>(
-      0,
-      (sum, key) => sum + (data.stats[key] ?? 0),
-    );
+    var total = 0;
+    for (final key in labels.keys) {
+      final value = data.stats[key];
+      if (value != null) {
+        total += value;
+      }
+    }
+    final statRows = <Widget>[];
+    for (final entry in labels.entries) {
+      var value = 0;
+      final cachedValue = data.stats[entry.key];
+      if (cachedValue != null) {
+        value = cachedValue;
+      }
+      statRows.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 9),
+          child: Row(
+            children: [
+              Expanded(child: Text(entry.value)),
+              SizedBox(
+                width: 38,
+                child: Text(
+                  '$value',
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Column(
       children: [
         Row(
@@ -469,25 +576,7 @@ class _StatsPanel extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        ...labels.entries.map((entry) {
-          final value = data.stats[entry.key] ?? 0;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 9),
-            child: Row(
-              children: [
-                Expanded(child: Text(entry.value)),
-                SizedBox(
-                  width: 38,
-                  child: Text(
-                    '$value',
-                    textAlign: TextAlign.end,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }),
+        ...statRows,
       ],
     );
   }
@@ -507,35 +596,60 @@ class _MovesTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final moves =
-        data.moves
-            .where(
-              (move) => generation == null || move.generation == generation,
-            )
-            .toList()
-          ..sort((a, b) {
-            int category(String method) => method == 'level-up'
-                ? 0
-                : method == 'machine'
-                ? 1
-                : 2;
-            final compare = category(a.method).compareTo(category(b.method));
-            return compare == 0 ? a.level.compareTo(b.level) : compare;
-          });
+    final moves = <DetailMove>[];
+    for (final move in data.moves) {
+      if (generation == null || move.generation == generation) {
+        moves.add(move);
+      }
+    }
+    moves.sort((first, second) {
+      final firstCategory = _methodOrder(first.method);
+      final secondCategory = _methodOrder(second.method);
+      final categoryComparison = firstCategory.compareTo(secondCategory);
+      if (categoryComparison != 0) {
+        return categoryComparison;
+      }
+      return first.level.compareTo(second.level);
+    });
+
+    final generationItems = <DropdownMenuItem<int>>[];
+    for (final value in data.generations) {
+      generationItems.add(
+        DropdownMenuItem(value: value, child: Text('Generación $value')),
+      );
+    }
+
+    final moveRows = <DataRow>[];
+    for (final move in moves) {
+      var level = '-';
+      if (move.method == 'level-up') {
+        level = move.level.toString();
+      }
+      moveRows.add(
+        DataRow(
+          cells: [
+            DataCell(Text(title(move.name))),
+            DataCell(Text(_method(move.method))),
+            DataCell(Text(level)),
+            DataCell(
+              Chip(
+                label: Text(title(move.type)),
+                backgroundColor: PokemonColors.getTypeColor(move.type),
+              ),
+            ),
+            DataCell(Text(_category(move.category))),
+          ],
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DropdownButtonFormField<int>(
           initialValue: generation,
           decoration: const InputDecoration(labelText: 'Generación'),
-          items: data.generations
-              .map(
-                (value) => DropdownMenuItem(
-                  value: value,
-                  child: Text('Generación $value'),
-                ),
-              )
-              .toList(),
+          items: generationItems,
           onChanged: onGenerationChanged,
         ),
         const SizedBox(height: 12),
@@ -552,34 +666,21 @@ class _MovesTable extends StatelessWidget {
                 DataColumn(label: Text('Tipo')),
                 DataColumn(label: Text('Clase')),
               ],
-              rows: moves
-                  .map(
-                    (move) => DataRow(
-                      cells: [
-                        DataCell(Text(title(move.name))),
-                        DataCell(Text(_method(move.method))),
-                        DataCell(
-                          Text(
-                            move.method == 'level-up' ? '${move.level}' : '-',
-                          ),
-                        ),
-                        DataCell(
-                          Chip(
-                            label: Text(title(move.type)),
-                            backgroundColor: PokemonColors.getTypeColor(
-                              move.type,
-                            ),
-                          ),
-                        ),
-                        DataCell(Text(_category(move.category))),
-                      ],
-                    ),
-                  )
-                  .toList(),
+              rows: moveRows,
             ),
           ),
       ],
     );
+  }
+
+  int _methodOrder(String method) {
+    if (method == 'level-up') {
+      return 0;
+    }
+    if (method == 'machine') {
+      return 1;
+    }
+    return 2;
   }
 
   String _method(String method) {
@@ -603,24 +704,30 @@ class _Section extends StatelessWidget {
   final String title;
   final Widget child;
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
+  Widget build(BuildContext context) {
+    final titleStyle = Theme.of(context).textTheme.titleMedium;
+    TextStyle style;
+    if (titleStyle == null) {
+      style = const TextStyle(fontWeight: FontWeight.bold);
+    } else {
+      style = titleStyle.copyWith(fontWeight: FontWeight.bold);
+    }
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: style),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ErrorState extends StatelessWidget {
