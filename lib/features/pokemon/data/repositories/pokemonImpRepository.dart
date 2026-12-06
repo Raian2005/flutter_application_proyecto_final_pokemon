@@ -12,12 +12,12 @@ class PokemonImpRepository implements PokemonRepository {
 
   @override
   Future<List<Pokemon>> loadAll({int limit = 50, int offset = 0}) async {
-    final cached = await local.getCachePokemons(limit: limit, offset: offset);
     List<PokemonDto> remotePokemon;
 
     try {
       remotePokemon = await remote.fetchPokemons(limit: limit, offset: offset);
     } catch (e) {
+      final cached = await local.getCachePokemons(limit: limit, offset: offset);
       if (cached.isEmpty) {
         throw StateError('Error al cargar Pokémon: $e');
       }
@@ -29,17 +29,12 @@ class PokemonImpRepository implements PokemonRepository {
       await local.insertPokemon(remotePokemon);
     }
 
-    final localPokemon = await local.getCachePokemons(
-      limit: limit,
-      offset: offset,
-    );
-    if (localPokemon.isEmpty) {
-      throw StateError(
-        'No hay datos de Pokémon disponibles ni en remoto ni en local',
-      );
-    }
-
-    return localPokemon.map((item) => item.toDomain()).toList();
+    final favoriteIds = await local.getFavoriteIds();
+    return remotePokemon.map((pokemon) {
+      final value = Map<String, dynamic>.from(pokemon.value);
+      value['isFavorito'] = favoriteIds.contains(value['id'].toString());
+      return PokemonDto(value).toDomain();
+    }).toList();
   }
 
   @override
