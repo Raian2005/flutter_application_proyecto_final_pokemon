@@ -13,18 +13,19 @@ class DatabaseHelper {
     return _database!;
   }
 
-  Future<Database> _initDB(String filePath) async{
+  Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
     return await openDatabase(
-        path,
-        version: 1,
+      path,
+      version: 2,
       onCreate: _createDB,
+      onUpgrade: _upgradeDB,
     );
   }
 
-  Future _createDB(Database db, int version) async {
+  Future<void> _createDB(Database db, int version) async {
     await db.execute('''
       CREATE TABLE pokemons (
         id TEXT PRIMARY KEY,
@@ -56,11 +57,27 @@ class DatabaseHelper {
         date TEXT NOT NULL
       )
     ''');
+
+    await _createPokemonDetailsTable(db);
+  }
+
+  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _createPokemonDetailsTable(db);
+    }
+  }
+
+  Future<void> _createPokemonDetailsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE pokemon_details (
+        pokemon_id TEXT PRIMARY KEY,
+        detail_json TEXT NOT NULL
+      )
+    ''');
   }
 
   Future close() async {
     final db = await instance.database;
     db.close();
   }
-
 }
