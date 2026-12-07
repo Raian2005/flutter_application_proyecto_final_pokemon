@@ -1,11 +1,20 @@
+import 'dart:async';
+
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
   static Database? _database;
+  final StreamController<void> _changes = StreamController<void>.broadcast();
 
   DatabaseHelper._init();
+
+  Stream<void> get changes => _changes.stream;
+
+  void notifyChanged() {
+    _changes.add(null);
+  }
 
   Future<Database> get database async {
     if (_database != null) return _database!;

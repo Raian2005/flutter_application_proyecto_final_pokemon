@@ -14,6 +14,10 @@ class PokemonLocalDataSource {
   final DatabaseHelper _dbHelper;
 
   Future<void> insertPokemon(List<PokemonDto> pokemons) async {
+    if (pokemons.isEmpty) {
+      return;
+    }
+
     final db = await _dbHelper.database;
 
     await db.transaction((txn) async {
@@ -35,7 +39,42 @@ class PokemonLocalDataSource {
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
+    _dbHelper.notifyChanged();
     cachePokemonImages(pokemons);
+  }
+
+  Stream<({List<PokemonDto> pokemons, int totalCount})> watchCachePokemons({
+    required int limit,
+  }) {
+    return Stream.multi((controller) {
+      var revision = 0;
+      var isActive = true;
+
+      Future<void> refresh() async {
+        final currentRevision = ++revision;
+        try {
+          final pokemons = await getCachePokemons(limit: limit);
+          final totalCount = await getCachedCount();
+          if (isActive && currentRevision == revision) {
+            controller.add((pokemons: pokemons, totalCount: totalCount));
+          }
+        } catch (error, stackTrace) {
+          if (isActive) {
+            controller.addError(error, stackTrace);
+          }
+        }
+      }
+
+      final subscription = _dbHelper.changes.listen((_) {
+        refresh();
+      });
+      refresh();
+
+      controller.onCancel = () async {
+        isActive = false;
+        await subscription.cancel();
+      };
+    });
   }
 
   Future<List<PokemonDto>> getCachePokemons({int? limit, int? offset}) async {
@@ -133,13 +172,14 @@ class PokemonLocalDataSource {
         where: 'pokemon_id = ?',
         whereArgs: [pokemonId],
       );
-
+      _dbHelper.notifyChanged();
       return false;
     } else {
       await db.insert('favorites', {
         'pokemon_id': pokemonId,
         'created_at': DateTime.now().toIso8601String(),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
+      _dbHelper.notifyChanged();
       return true;
     }
   }

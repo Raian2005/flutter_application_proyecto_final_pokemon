@@ -77,6 +77,20 @@ class PokemonImpRepository implements PokemonRepository {
   }
 
   @override
+  Stream<({List<Pokemon> pokemons, int totalCount})> watchCachedPokemons({
+    required int limit,
+  }) {
+    return local
+        .watchCachePokemons(limit: limit)
+        .map(
+          (snapshot) => (
+            pokemons: snapshot.pokemons.map((item) => item.toDomain()).toList(),
+            totalCount: snapshot.totalCount,
+          ),
+        );
+  }
+
+  @override
   Future<int> getTotalCachedCount() {
     return local.getCachedCount();
   }

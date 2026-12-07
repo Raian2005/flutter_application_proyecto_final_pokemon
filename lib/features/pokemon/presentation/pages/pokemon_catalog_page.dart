@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/database/databaseHelper.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/network/graphqlClient.dart';
@@ -26,6 +28,8 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
   late final PokemonImpRepository _repository;
   final ScrollController _scrollController = ScrollController();
   final List<Pokemon> _pokemons = [];
+  StreamSubscription<({List<Pokemon> pokemons, int totalCount})>?
+  _cacheSubscription;
 
   CatalogFilters _filters = const CatalogFilters();
   bool _isLoading = true;
@@ -42,13 +46,47 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
       local: PokemonLocalDataSource(DatabaseHelper.instance),
     );
     _scrollController.addListener(_loadNextPageWhenNeeded);
+    _watchCachedPokemons();
     _loadNextPage();
   }
 
   @override
   void dispose() {
+    _cacheSubscription?.cancel();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _watchCachedPokemons() {
+    _cacheSubscription?.cancel();
+    final limit = _pokemons.length < _pageSize ? _pageSize : _pokemons.length;
+    _cacheSubscription = _repository
+        .watchCachedPokemons(limit: limit)
+        .listen(
+          (snapshot) {
+            if (!mounted) {
+              return;
+            }
+            setState(() {
+              _pokemons
+                ..clear()
+                ..addAll(snapshot.pokemons);
+              _totalCachedInDb = snapshot.totalCount;
+              if (_pokemons.isNotEmpty) {
+                _isLoading = false;
+              }
+            });
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (!mounted) {
+              return;
+            }
+            setState(() {
+              _errorMessage = error.toString();
+              _isLoading = false;
+            });
+          },
+        );
   }
 
   void _loadNextPageWhenNeeded() {
@@ -81,12 +119,16 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
       }
 
       setState(() {
-        _pokemons.addAll(nextPage);
+        final existingIds = _pokemons.map((pokemon) => pokemon.id).toSet();
+        _pokemons.addAll(
+          nextPage.where((pokemon) => existingIds.add(pokemon.id)),
+        );
         _totalCachedInDb = totalInDb;
         _hasMorePages = nextPage.length == _pageSize;
         _isLoading = false;
         _isLoadingNextPage = false;
       });
+      _watchCachedPokemons();
     } catch (error) {
       if (!mounted) {
         return;
