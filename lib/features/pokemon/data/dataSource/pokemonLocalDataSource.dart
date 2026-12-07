@@ -52,8 +52,10 @@ class PokemonLocalDataSource {
     // 3. Persistir la fecha de última sincronización en SQLite (Requisito PS-09)
     await saveLastSyncTime(DateTime.now());
 
+    // 4. Descargar y almacenar las imágenes físicas en el almacenamiento en caché del teléfono (OF-08/PS-08)
+    await cachePokemonImages(pokemons);
+
     _dbHelper.notifyChanged();
-    cachePokemonImages(pokemons);
   }
 
   // Persistir fecha de sincronización en disco (PS-09)
@@ -222,27 +224,30 @@ class PokemonLocalDataSource {
   }
 
   Future<void> cachePokemonImages(List<PokemonDto> pokemons) async {
+    final downloadFutures = <Future<dynamic>>[];
+
     for (final dto in pokemons) {
       final domain = dto.toDomain();
 
       if (domain.arte.isNotEmpty) {
-        _cacheImage(domain.arte);
+        downloadFutures.add(_cacheImageAsync(domain.arte));
       }
 
       if (domain.sprite.isNotEmpty) {
-        _cacheImage(domain.sprite);
+        downloadFutures.add(_cacheImageAsync(domain.sprite));
       }
+    }
+
+    if (downloadFutures.isNotEmpty) {
+      await Future.wait(downloadFutures);
     }
   }
 
-  void _cacheImage(String url) {
-    DefaultCacheManager()
-        .downloadFile(url)
-        .then<void>(
-          (file) {},
-          onError: (Object error, StackTrace stackTrace) {
-            debugPrint('No se pudo guardar la imagen en caché: $error');
-          },
-        );
+  Future<void> _cacheImageAsync(String url) async {
+    try {
+      await DefaultCacheManager().downloadFile(url);
+    } catch (e) {
+      debugPrint('No se pudo guardar la imagen en caché ($url): $e');
+    }
   }
 }

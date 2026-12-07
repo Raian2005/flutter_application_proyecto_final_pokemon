@@ -31,9 +31,9 @@ class _TriviaPageState extends State<TriviaPage> {
   List<RankingEntryData> _ranking = [];
   String? _teaserImageUrl;
 
-  // ⚙️ Opciones personalizables por el usuario
-  int _selectedTimeSeconds = 15;   // Opciones: 5s, 10s, 15s, 20s, 30s
-  int _selectedTotalQuestions = 10; // Opciones: 10, 15, 20, 25, 30
+  // Opciones personalizables por el usuario
+  int _selectedTimeSeconds = 15;
+  int _selectedTotalQuestions = 10;
 
   static const List<int> _timeOptions = [5, 10, 15, 20, 30];
   static const List<int> _questionOptions = [10, 15, 20, 25, 30];
