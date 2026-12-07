@@ -19,6 +19,16 @@ class SyncConnectivityService {
   Timer? _timer;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
+  void initLastSyncTime(DateTime? storedDate) {
+    if (storedDate != null) {
+      statusNotifier.value = ConnectivityStatus(
+        status: statusNotifier.value.status,
+        message: statusNotifier.value.message,
+        lastSyncedAt: storedDate,
+      );
+    }
+  }
+
   void startMonitoring() {
     // 1. Escuchar eventos del hardware de red en TIEMPO REAL
     _connectivitySubscription?.cancel();
@@ -65,9 +75,9 @@ class SyncConnectivityService {
 
   void notifySyncError(String errorMsg) {
     statusNotifier.value = ConnectivityStatus(
-        status: SyncState.serviceUnavailable,
-        message: errorMsg,
-        lastSyncedAt: statusNotifier.value.lastSyncedAt,
+      status: SyncState.serviceUnavailable,
+      message: errorMsg,
+      lastSyncedAt: statusNotifier.value.lastSyncedAt,
     );
   }
 

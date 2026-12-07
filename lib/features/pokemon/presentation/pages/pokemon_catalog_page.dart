@@ -1,16 +1,12 @@
 import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter_application_proyecto_final_pokemon/core/database/databaseHelper.dart';
-import 'package:flutter_application_proyecto_final_pokemon/core/network/graphqlClient.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/di/injection_container.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/utils/app_language_service.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/utils/app_localizations.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/utils/favorite_service.dart';
-import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/dataSource/pokemonLocalDataSource.dart';
-import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/dataSource/pokemonRemoteSource.dart';
-import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/repositories/pokemonImpRepository.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/domain/entities/Pokemon.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/domain/entities/catalog_filters.dart';
+import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/domain/repositories/pokemonRepository.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/presentation/pages/pokemon_detail_page.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/presentation/widgets/filter_sheet.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/presentation/widgets/pokemon_card.dart';
@@ -25,11 +21,11 @@ class PokemonCatalogPage extends StatefulWidget {
 class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
   static const int _pageSize = 50;
 
-  late final PokemonImpRepository _repository;
+  // Inyectamos la Interfaz abstracta del Dominio con GetIt
+  late final PokemonRepository _repository;
   final ScrollController _scrollController = ScrollController();
   final List<Pokemon> _pokemons = [];
-  StreamSubscription<({List<Pokemon> pokemons, int totalCount})>?
-  _cacheSubscription;
+  StreamSubscription<({List<Pokemon> pokemons, int totalCount})>? _cacheSubscription;
 
   CatalogFilters _filters = const CatalogFilters();
   bool _isLoading = true;
@@ -41,10 +37,8 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
   @override
   void initState() {
     super.initState();
-    _repository = PokemonImpRepository(
-      remote: PokemonRemoteSource(GraphqlClient()),
-      local: PokemonLocalDataSource(DatabaseHelper.instance),
-    );
+    _repository = getIt<PokemonRepository>();
+
     _scrollController.addListener(_loadNextPageWhenNeeded);
     _watchCachedPokemons();
     _loadNextPage();
@@ -247,7 +241,7 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
 
   Future<void> _toggleFavorite(Pokemon pokemon) async {
     final isFavorite = await _repository.toggleFavorite(pokemon.id);
-    FavoriteService.notifyChanged(); // Notifica a Favoritos para sincronizar en tiempo real
+    FavoriteService.notifyChanged();
     if (!mounted) {
       return;
     }

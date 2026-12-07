@@ -1,5 +1,4 @@
 import 'dart:async';
-
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 
@@ -28,7 +27,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -48,7 +47,7 @@ class DatabaseHelper {
         special_defense INTEGER,
         speed INTEGER,
         raw_json TEXT NOT NULL
-        )
+      )
     ''');
 
     await db.execute('''
@@ -68,11 +67,17 @@ class DatabaseHelper {
     ''');
 
     await _createPokemonDetailsTable(db);
+    await _createSyncMetadataTable(db);
+    await _createPokemonTypesTable(db);
   }
 
   Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await _createPokemonDetailsTable(db);
+    }
+    if (oldVersion < 3) {
+      await _createSyncMetadataTable(db);
+      await _createPokemonTypesTable(db);
     }
   }
 
@@ -81,6 +86,25 @@ class DatabaseHelper {
       CREATE TABLE pokemon_details (
         pokemon_id TEXT PRIMARY KEY,
         detail_json TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createSyncMetadataTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE sync_metadata (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createPokemonTypesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE pokemon_types (
+        pokemon_id TEXT NOT NULL,
+        type_name TEXT NOT NULL,
+        PRIMARY KEY (pokemon_id, type_name)
       )
     ''');
   }

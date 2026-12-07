@@ -24,6 +24,7 @@ class PokemonLocalDataSource {
       for (final pokemon in pokemons) {
         final domain = pokemon.toDomain();
 
+        // 1. Inserción en la tabla principal pokemons
         await txn.insert('pokemons', {
           'id': pokemon.value['id'].toString(),
           'name': pokemon.value['name'] ?? '',
@@ -37,10 +38,46 @@ class PokemonLocalDataSource {
           'speed': domain.stats.velocidad,
           'raw_json': jsonEncode(pokemon.value),
         }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+        // 2. Inserción relacional en la tabla pokemon_types (Requisito PS-01)
+        for (final type in domain.tipos) {
+          await txn.insert('pokemon_types', {
+            'pokemon_id': domain.id,
+            'type_name': type.nombre.toLowerCase(),
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
       }
     });
+
+    // 3. Persistir la fecha de última sincronización en SQLite (Requisito PS-09)
+    await saveLastSyncTime(DateTime.now());
+
     _dbHelper.notifyChanged();
     cachePokemonImages(pokemons);
+  }
+
+  // Persistir fecha de sincronización en disco (PS-09)
+  Future<void> saveLastSyncTime(DateTime dt) async {
+    final db = await _dbHelper.database;
+    await db.insert('sync_metadata', {
+      'key': 'last_catalog_sync',
+      'value': dt.toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // Leer fecha de última sincronización desde disco (PS-09)
+  Future<DateTime?> getLastSyncTime() async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'sync_metadata',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['last_catalog_sync'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final dateStr = rows.first['value'] as String?;
+    return dateStr != null ? DateTime.tryParse(dateStr) : null;
   }
 
   Stream<({List<PokemonDto> pokemons, int totalCount})> watchCachePokemons({
