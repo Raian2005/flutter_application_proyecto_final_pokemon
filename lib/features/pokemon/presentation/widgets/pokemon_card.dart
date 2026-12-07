@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/theme/app_text.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/theme/pokemon_colors.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/utils/app_language_service.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/domain/entities/Pokemon.dart';
 
 class PokemonCard extends StatelessWidget {
@@ -82,13 +83,13 @@ class PokemonCard extends StatelessWidget {
                 ),
               ),
 
-              // 3. Textos (Número, Nombre y Chips de Tipos)
+              // 3. Textos (Número, Nombre y Chips de Tipos Bilingües)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 12, 40, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Número de Dex (#0025) en JetBrains Mono
+                    // Número de Dex (#0025)
                     Text(
                       _formattedDexNumber,
                       style: AppText.mono(
@@ -99,7 +100,7 @@ class PokemonCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
 
-                    // Nombre del Pokémon (Manrope extra bold w800)
+                    // Nombre del Pokémon
                     Text(
                       _formattedName,
                       maxLines: 1,
@@ -113,12 +114,17 @@ class PokemonCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
 
-                    // Chips de Tipos (fondo blanco + punto de color + texto oscuro)
+                    // Chips de Tipos Bilingües (Español / English)
                     Wrap(
                       direction: Axis.vertical,
                       spacing: 4,
                       children: pokemon.tipos.map((t) {
                         final typeColor = PokemonColors.getTypeBorderColor(t.nombre);
+                        final translatedName = PokemonColors.getTypeDisplayName(
+                          t.nombre,
+                          AppLanguageService.instance.isSpanish,
+                        );
+
                         return Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
@@ -145,9 +151,7 @@ class PokemonCard extends StatelessWidget {
                               ),
                               const SizedBox(width: 5),
                               Text(
-                                t.nombre.isNotEmpty
-                                    ? t.nombre[0].toUpperCase() + t.nombre.substring(1).toLowerCase()
-                                    : '',
+                                translatedName,
                                 style: const TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w600,

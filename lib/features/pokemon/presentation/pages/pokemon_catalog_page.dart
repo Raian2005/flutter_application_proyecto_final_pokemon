@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/database/databaseHelper.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/network/graphqlClient.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/utils/app_language_service.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/utils/app_localizations.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/utils/favorite_service.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/dataSource/pokemonLocalDataSource.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/dataSource/pokemonRemoteSource.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/repositories/pokemonImpRepository.dart';
@@ -28,6 +31,7 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
   bool _isLoading = true;
   bool _isLoadingNextPage = false;
   bool _hasMorePages = true;
+  int _totalCachedInDb = 0;
   String? _errorMessage;
 
   @override
@@ -70,12 +74,15 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
 
     try {
       final nextPage = await _repository.loadPage(offset: _pokemons.length);
+      final totalInDb = await _repository.getTotalCachedCount();
+
       if (!mounted) {
         return;
       }
 
       setState(() {
         _pokemons.addAll(nextPage);
+        _totalCachedInDb = totalInDb;
         _hasMorePages = nextPage.length == _pageSize;
         _isLoading = false;
         _isLoadingNextPage = false;
@@ -198,6 +205,7 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
 
   Future<void> _toggleFavorite(Pokemon pokemon) async {
     final isFavorite = await _repository.toggleFavorite(pokemon.id);
+    FavoriteService.notifyChanged(); // Notifica a Favoritos para sincronizar en tiempo real
     if (!mounted) {
       return;
     }
@@ -233,110 +241,118 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
 
   @override
   Widget build(BuildContext context) {
-    final visiblePokemons = _filteredPokemons;
-    final showLoadStatus = _isLoadingNextPage || _errorMessage != null;
-    final itemCount = visiblePokemons.length + (showLoadStatus ? 1 : 0);
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLanguageService.instance.languageNotifier,
+      builder: (context, lang, _) {
+        final visiblePokemons = _filteredPokemons;
+        final showLoadStatus = _isLoadingNextPage || _errorMessage != null;
+        final itemCount = visiblePokemons.length + (showLoadStatus ? 1 : 0);
+        final realTotalInDb = _totalCachedInDb > 0 ? _totalCachedInDb : _pokemons.length;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F7F7),
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Pokédex',
-                    style: TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.5,
+        return Scaffold(
+          backgroundColor: const Color(0xFFF7F7F7),
+          body: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        AppTr.catalogTitle,
+                        style: const TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        AppTr.catalogSavedCount(realTotalInDb),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Colors.grey.shade600,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: TextField(
+                    onChanged: (value) {
+                      setState(() {
+                        _filters = _filters.copyWith(query: value);
+                      });
+                    },
+                    decoration: InputDecoration(
+                      hintText: AppTr.searchHint,
+                      hintStyle: TextStyle(
+                        color: Colors.grey.shade400,
+                        fontSize: 14,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        color: Colors.grey,
+                      ),
+                      filled: true,
+                      fillColor: Colors.white,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide(color: Colors.grey.shade300),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide(color: Colors.grey.shade300),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${visiblePokemons.length} de ${_pokemons.length} Pokémon cargados',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey.shade600,
-                      fontWeight: FontWeight.w500,
+                ),
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: ActionChip(
+                    elevation: 0,
+                    side: BorderSide(
+                      color: _filters.hasActiveFilters
+                          ? const Color(0xFFE53935)
+                          : Colors.grey.shade300,
                     ),
+                    backgroundColor: _filters.hasActiveFilters
+                        ? const Color(0xFFE53935)
+                        : Colors.white,
+                    avatar: Icon(
+                      Icons.tune_rounded,
+                      size: 18,
+                      color: _filters.hasActiveFilters
+                          ? Colors.white
+                          : Colors.black87,
+                    ),
+                    label: Text(
+                      _filters.hasActiveFilters
+                          ? '${AppTr.filtersButton} •'
+                          : AppTr.filtersButton,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: _filters.hasActiveFilters
+                            ? Colors.white
+                            : Colors.black87,
+                      ),
+                    ),
+                    onPressed: _openFilters,
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 12),
+                Expanded(child: _buildPokemonGrid(visiblePokemons, itemCount)),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: TextField(
-                onChanged: (value) {
-                  setState(() {
-                    _filters = _filters.copyWith(query: value);
-                  });
-                },
-                decoration: InputDecoration(
-                  hintText: 'Buscar por nombre o número...',
-                  hintStyle: TextStyle(
-                    color: Colors.grey.shade400,
-                    fontSize: 14,
-                  ),
-                  prefixIcon: const Icon(
-                    Icons.search_rounded,
-                    color: Colors.grey,
-                  ),
-                  filled: true,
-                  fillColor: Colors.white,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide(color: Colors.grey.shade300),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide(color: Colors.grey.shade300),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: ActionChip(
-                elevation: 0,
-                side: BorderSide(
-                  color: _filters.hasActiveFilters
-                      ? const Color(0xFFE53935)
-                      : Colors.grey.shade300,
-                ),
-                backgroundColor: _filters.hasActiveFilters
-                    ? const Color(0xFFE53935)
-                    : Colors.white,
-                avatar: Icon(
-                  Icons.tune_rounded,
-                  size: 18,
-                  color: _filters.hasActiveFilters
-                      ? Colors.white
-                      : Colors.black87,
-                ),
-                label: Text(
-                  _filters.hasActiveFilters ? 'Filtros •' : 'Filtros',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: _filters.hasActiveFilters
-                        ? Colors.white
-                        : Colors.black87,
-                  ),
-                ),
-                onPressed: _openFilters,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Expanded(child: _buildPokemonGrid(visiblePokemons, itemCount)),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -371,7 +387,7 @@ class _PokemonCatalogPageState extends State<PokemonCatalogPage> {
     }
 
     if (visiblePokemons.isEmpty) {
-      return const Center(child: Text('No se encontraron Pokémon'));
+      return Center(child: Text(AppTr.noResults));
     }
 
     return GridView.builder(

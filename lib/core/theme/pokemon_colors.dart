@@ -1,6 +1,38 @@
 import 'package:flutter/material.dart';
 
 class PokemonColors {
+  static const Map<String, String> _typeEnglishToSpanish = {
+    'normal': 'Normal',
+    'fire': 'Fuego',
+    'water': 'Agua',
+    'electric': 'Eléctrico',
+    'grass': 'Planta',
+    'ice': 'Hielo',
+    'fighting': 'Lucha',
+    'poison': 'Veneno',
+    'ground': 'Tierra',
+    'flying': 'Volador',
+    'psychic': 'Psíquico',
+    'bug': 'Bicho',
+    'rock': 'Roca',
+    'ghost': 'Fantasma',
+    'dragon': 'Dragón',
+    'dark': 'Siniestro',
+    'steel': 'Acero',
+    'fairy': 'Hada',
+  };
+
+  // Devuelve el nombre traducido del tipo según el idioma activo
+  static String getTypeDisplayName(String englishType, bool isSpanish) {
+    final cleanType = englishType.toLowerCase().trim();
+    if (isSpanish) {
+      return _typeEnglishToSpanish[cleanType] ??
+          (cleanType.isNotEmpty ? cleanType[0].toUpperCase() + cleanType.substring(1) : '');
+    } else {
+      return cleanType.isNotEmpty ? cleanType[0].toUpperCase() + cleanType.substring(1) : '';
+    }
+  }
+
   /// Devuelve el color de acento/borde fuerte para cada tipo
   static Color getTypeBorderColor(String typeName) {
     switch (typeName.toLowerCase().trim()) {

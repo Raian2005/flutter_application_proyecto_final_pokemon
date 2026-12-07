@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-
-import 'core/theme/app_dimens.dart';
-import 'core/theme/app_theme.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/theme/app_dimens.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/theme/app_theme.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/utils/app_language_service.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/utils/app_localizations.dart';
 
 class AppShell extends StatelessWidget {
   const AppShell({
@@ -19,46 +20,51 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: PokedexTheme.of(context).background,
-      body: Column(
-        children: [
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.page, Gap.s, Gap.page, 0),
-              child: connectivityIndicator,
-            ),
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLanguageService.instance.languageNotifier,
+      builder: (context, lang, _) {
+        return Scaffold(
+          backgroundColor: PokedexTheme.of(context).background,
+          body: Column(
+            children: [
+              SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.page, Gap.s, Gap.page, 0),
+                  child: connectivityIndicator,
+                ),
+              ),
+              Expanded(child: child),
+            ],
           ),
-          Expanded(child: child),
-        ],
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: currentIndex,
-        onDestinationSelected: onDestinationSelected,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.catching_pokemon_outlined),
-            selectedIcon: Icon(Icons.catching_pokemon),
-            label: 'Pokédex',
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: currentIndex,
+            onDestinationSelected: onDestinationSelected,
+            destinations: [
+              NavigationDestination(
+                icon: const Icon(Icons.catching_pokemon_outlined),
+                selectedIcon: const Icon(Icons.catching_pokemon),
+                label: AppTr.navPokedex,
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.favorite_border_rounded),
+                selectedIcon: const Icon(Icons.favorite_rounded),
+                label: AppTr.navFavorites,
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.quiz_outlined),
+                selectedIcon: const Icon(Icons.quiz_rounded),
+                label: AppTr.navTrivia,
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.settings_outlined),
+                selectedIcon: const Icon(Icons.settings_rounded),
+                label: AppTr.navSettings,
+              ),
+            ],
           ),
-          NavigationDestination(
-            icon: Icon(Icons.favorite_border_rounded),
-            selectedIcon: Icon(Icons.favorite_rounded),
-            label: 'Favoritos',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.quiz_outlined),
-            selectedIcon: Icon(Icons.quiz_rounded),
-            label: 'Trivia',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings_rounded),
-            label: 'Ajustes',
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

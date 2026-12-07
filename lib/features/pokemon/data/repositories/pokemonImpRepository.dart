@@ -1,3 +1,4 @@
+import 'package:flutter_application_proyecto_final_pokemon/core/network/sync_connectivity_service.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/dataSource/pokemonRemoteSource.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/models/pokemonDto.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/domain/entities/Pokemon.dart';
@@ -35,6 +36,39 @@ class PokemonImpRepository implements PokemonRepository {
       value['isFavorito'] = favoriteIds.contains(value['id'].toString());
       return PokemonDto(value).toDomain();
     }).toList();
+  }
+
+  @override
+  Future<void> syncCatalog({void Function(int count)? onProgress}) async {
+    const pageSize = 50;
+    var offset = 0;
+    var totalDownloaded = 0;
+
+    try {
+      SyncConnectivityService.instance.notifySyncing();
+
+      while (true) {
+        final batch = await remote.fetchPokemons(limit: pageSize, offset: offset);
+        if (batch.isEmpty) break;
+
+        await local.insertPokemon(batch);
+        totalDownloaded += batch.length;
+
+        // Notifica el avance en tiempo real lote a lote a la UI de Ajustes
+        onProgress?.call(totalDownloaded);
+
+        if (batch.length < pageSize) break;
+        offset += pageSize;
+      }
+
+      SyncConnectivityService.instance.notifySyncSuccess();
+    } catch (e) {
+      if (totalDownloaded > 0) {
+        SyncConnectivityService.instance.notifySyncSuccess();
+      } else {
+        SyncConnectivityService.instance.notifySyncError('Error de sincronización');
+      }
+    }
   }
 
   @override

@@ -39,8 +39,7 @@ class _PokedexAppState extends State<PokedexApp> {
       title: 'Pokédex',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
-      themeMode: ThemeMode.light,
+      themeMode: ThemeMode.light, // ☀️ Tema claro permanente
       home: AppShell(
         currentIndex: _currentIndex,
         onDestinationSelected: (index) {

@@ -5,6 +5,8 @@ import 'package:flutter_application_proyecto_final_pokemon/core/database/databas
 import 'package:flutter_application_proyecto_final_pokemon/core/theme/app_dimens.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/theme/app_text.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/theme/app_theme.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/utils/app_language_service.dart';
+import 'package:flutter_application_proyecto_final_pokemon/core/utils/app_localizations.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/pokemon/data/dataSource/pokemonLocalDataSource.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/trivia/data/trivia_repository_impl.dart';
 import 'package:flutter_application_proyecto_final_pokemon/features/trivia/domain/entities/TriviaQuestion.dart';
@@ -126,7 +128,6 @@ class _TriviaPageState extends State<TriviaPage> {
   Future<void> _loadNextQuestion() async {
     _timer?.cancel();
 
-    // Si ya completó la cantidad de preguntas seleccionadas
     if (_currentQuestionNumber >= _selectedTotalQuestions) {
       await _finishRound();
       return;
@@ -166,7 +167,6 @@ class _TriviaPageState extends State<TriviaPage> {
 
     if (!mounted) return;
 
-    // Diálogo de Resultado Final de la Partida
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -184,19 +184,19 @@ class _TriviaPageState extends State<TriviaPage> {
                 size: 28,
               ),
               const SizedBox(width: 8),
-              Text(isNewRecord ? '¡Nuevo Récord!' : 'Partida Finalizada'),
+              Text(isNewRecord ? (AppLanguageService.instance.isSpanish ? '¡Nuevo Récord!' : 'New Record!') : (AppLanguageService.instance.isSpanish ? 'Partida Finalizada' : 'Game Finished')),
             ],
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '$_roundScore de $_selectedTotalQuestions aciertos',
+                '$_roundScore / $_selectedTotalQuestions',
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               Text(
-                'Puntuación Total: $pts pts',
+                'Score: $pts pts',
                 style: const TextStyle(fontSize: 16, color: Color(0xFFE53935), fontWeight: FontWeight.bold),
               ),
             ],
@@ -211,7 +211,7 @@ class _TriviaPageState extends State<TriviaPage> {
                 Navigator.of(context).pop();
                 _quitGame();
               },
-              child: const Text('Volver al Lobby', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              child: Text(AppLanguageService.instance.isSpanish ? 'Volver al Lobby' : 'Back to Lobby', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           ],
         );
@@ -263,14 +263,19 @@ class _TriviaPageState extends State<TriviaPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_isPlaying) {
-      return _buildLobbyView(context);
-    } else {
-      return _buildGameView(context);
-    }
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLanguageService.instance.languageNotifier,
+      builder: (context, lang, _) {
+        if (!_isPlaying) {
+          return _buildLobbyView(context);
+        } else {
+          return _buildGameView(context);
+        }
+      },
+    );
   }
 
-  // 🏛️ VISTA LOBBY (Puntos, Opciones Personalizables y Botón Jugar)
+  // 🏛️ VISTA LOBBY
   Widget _buildLobbyView(BuildContext context) {
     final theme = Theme.of(context);
     final t = PokedexTheme.of(context);
@@ -281,17 +286,16 @@ class _TriviaPageState extends State<TriviaPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(Gap.page, Gap.l, Gap.page, Gap.xxl),
           children: [
-            Text('Trivia', style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold)),
+            Text(AppTr.triviaTitle, style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: Gap.l),
 
-            // Tarjeta Oscura Hero con Silueta Teaser y Botón Jugar
             _HeroPlayCard(
               teaserImageUrl: _teaserImageUrl,
               onPlay: _startNewGame,
             ),
             const SizedBox(height: Gap.m),
 
-            // ⚙️ PANEL DE CONFIGURACIÓN DE LA PARTIDA
+            // ⚙️ PANEL DE CONFIGURACIÓN
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -302,24 +306,24 @@ class _TriviaPageState extends State<TriviaPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.tune_rounded, size: 20, color: Colors.black87),
-                      SizedBox(width: 8),
-                      Text('Configuración de la Partida', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      const Icon(Icons.tune_rounded, size: 20, color: Colors.black87),
+                      const SizedBox(width: 8),
+                      Text(AppTr.triviaGameConfig, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                     ],
                   ),
                   const SizedBox(height: 14),
 
-                  // 1. Selector de Cantidad de Retos / Preguntas
-                  Text('Cantidad de Retos: $_selectedTotalQuestions preguntas', style: TextStyle(fontSize: 13, color: Colors.grey.shade700, fontWeight: FontWeight.w600)),
+                  // 1. Selector de Cantidad de Retos
+                  Text(AppTr.triviaChallengesCount(_selectedTotalQuestions), style: TextStyle(fontSize: 13, color: Colors.grey.shade700, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     children: _questionOptions.map((q) {
                       final selected = q == _selectedTotalQuestions;
                       return ChoiceChip(
-                        label: Text('$q retos'),
+                        label: Text('$q'),
                         selected: selected,
                         selectedColor: const Color(0xFFE53935),
                         labelStyle: TextStyle(
@@ -334,7 +338,7 @@ class _TriviaPageState extends State<TriviaPage> {
                   const SizedBox(height: 16),
 
                   // 2. Selector de Tiempo por Pregunta
-                  Text('Tiempo por Pokémon: $_selectedTimeSeconds segundos', style: TextStyle(fontSize: 13, color: Colors.grey.shade700, fontWeight: FontWeight.w600)),
+                  Text(AppTr.triviaTimePerPokemon(_selectedTimeSeconds), style: TextStyle(fontSize: 13, color: Colors.grey.shade700, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
@@ -358,22 +362,20 @@ class _TriviaPageState extends State<TriviaPage> {
 
             const SizedBox(height: Gap.m),
 
-            // Filas de Estadísticas Récord y Partidas
             Row(
               children: [
-                Expanded(child: _StatTile(label: 'Mejor puntuación', value: '$_bestScore')),
+                Expanded(child: _StatTile(label: AppTr.triviaBestScore, value: '$_bestScore')),
                 const SizedBox(width: Gap.s),
-                Expanded(child: _StatTile(label: 'Partidas', value: '$_gamesPlayed')),
+                Expanded(child: _StatTile(label: AppTr.triviaGamesPlayed, value: '$_gamesPlayed')),
               ],
             ),
             const SizedBox(height: Gap.xl),
 
-            // Ranking Local
-            Text('Ranking local', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+            Text(AppTr.triviaLocalRanking, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: Gap.s),
             _ranking.isEmpty
                 ? Text(
-                    'Juega tu primera partida para aparecer aquí.',
+                    AppTr.triviaNoRanking,
                     style: theme.textTheme.bodyMedium?.copyWith(color: t.inkMuted),
                   )
                 : Column(
@@ -393,7 +395,7 @@ class _TriviaPageState extends State<TriviaPage> {
     return Scaffold(
       backgroundColor: const Color(0xFFF7F7F7),
       appBar: AppBar(
-        title: Text('Reto $_currentQuestionNumber de $_selectedTotalQuestions', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: Text(AppTr.triviaRoundProgress(_currentQuestionNumber, _selectedTotalQuestions), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         backgroundColor: Colors.white,
         elevation: 0,
         leading: IconButton(
@@ -406,7 +408,6 @@ class _TriviaPageState extends State<TriviaPage> {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           child: Column(
             children: [
-              // Barra de Temporizador
               Row(
                 children: [
                   const Icon(Icons.timer_outlined, size: 20, color: Colors.black87),
@@ -429,7 +430,6 @@ class _TriviaPageState extends State<TriviaPage> {
 
               const SizedBox(height: 16),
 
-              // Área de Silueta / Imagen
               Expanded(
                 child: Container(
                   width: double.infinity,
@@ -460,9 +460,9 @@ class _TriviaPageState extends State<TriviaPage> {
                                 ),
                               ),
                               const SizedBox(height: 16),
-                              const Text(
-                                '¿Quién es este Pokémon?',
-                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                              Text(
+                                AppTr.triviaHeroTitle,
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                               ),
                             ],
                           ),
@@ -472,7 +472,6 @@ class _TriviaPageState extends State<TriviaPage> {
 
               const SizedBox(height: 16),
 
-              // 4 Botones de Opciones
               if (!_isLoadingQuestion && _currentQuestion != null)
                 Column(
                   children: [
@@ -503,8 +502,8 @@ class _TriviaPageState extends State<TriviaPage> {
                     onPressed: _loadNextQuestion,
                     child: Text(
                       _currentQuestionNumber >= _selectedTotalQuestions
-                          ? 'Ver Resultado Final ➔'
-                          : 'Siguiente Pokémon ➔',
+                          ? (AppLanguageService.instance.isSpanish ? 'Ver Resultado Final ➔' : 'See Final Result ➔')
+                          : (AppLanguageService.instance.isSpanish ? 'Siguiente Pokémon ➔' : 'Next Pokémon ➔'),
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                     ),
                   ),
@@ -540,13 +539,13 @@ class _HeroPlayCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '¿Quién es este Pokémon?',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: fg),
+                Text(
+                  AppTr.triviaHeroTitle,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: fg),
                 ),
                 const SizedBox(height: Gap.s),
                 Text(
-                  'Adivina por la silueta antes de que se acabe el tiempo.',
+                  AppTr.triviaHeroSubtitle,
                   style: TextStyle(fontSize: 13, color: fg.withValues(alpha: 0.7)),
                 ),
                 const SizedBox(height: Gap.l),
@@ -558,7 +557,7 @@ class _HeroPlayCard extends StatelessWidget {
                   ),
                   onPressed: onPlay,
                   icon: const Icon(Icons.play_arrow_rounded, color: Colors.white),
-                  label: const Text('Jugar', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  label: Text(AppTr.triviaPlay, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                 ),
               ],
             ),

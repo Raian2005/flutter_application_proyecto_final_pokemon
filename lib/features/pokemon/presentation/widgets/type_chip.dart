@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_application_proyecto_final_pokemon/core/theme/pokemon_colors.dart';
 
 class TypeChip extends StatelessWidget {
-  const TypeChip ({
+  const TypeChip({
     super.key,
     required this.type,
     this.dense = false,
@@ -19,16 +19,16 @@ class TypeChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final dotColor = PokemonColors.getTypeBorderColor(type);
     final background = selected
-        ? dotColor.withOpacity(0.22)
-        : Colors.grey.withOpacity(0.08);
+        ? dotColor.withValues(alpha: 0.22)
+        : Colors.grey.withValues(alpha: 0.08);
 
     final chip = AnimatedContainer(
       duration: const Duration(milliseconds: 180),
-      padding:  EdgeInsets.symmetric(
+      padding: EdgeInsets.symmetric(
         horizontal: dense ? 8 : 12,
         vertical: dense ? 4 : 8,
       ),
-      decoration:  BoxDecoration(
+      decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
@@ -64,6 +64,5 @@ class TypeChip extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       child: chip,
     );
-
   }
 }
